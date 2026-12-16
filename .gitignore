@@ -1,0 +1,20 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# data and indexes (large, regenerable)
+data/raw/
+data/processed/
+data/index/
+
+# notebooks / OS
+.ipynb_checkpoints/
+.DS_Store
+
+# build artifacts
+*.egg-info/

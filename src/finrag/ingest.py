@@ -1,0 +1,132 @@
+"""Indexing pipeline, step 1: load PDFs into LangChain Documents.
+
+One Document per PDF page. Every Document carries metadata that later
+lets us (a) cite the page, (b) filter by company/year, and (c) score
+retrieval against FinanceBench's evidence pages.
+
+Two parsers (config.PARSER):
+- "plain":    PyMuPDF get_text(). Fast, but a table comes out one cell per
+              line, so "5,363" loses its row label and its year.
+- "markdown": pymupdf4llm. Tables become markdown rows
+              (| Purchases of PP&E | (1,577) | (1,373) |). ~0.7 s/page, so we
+              parse once and cache to data/processed/<doc>.jsonl.
+
+Page numbers: `page` is always 0-based, matching PyMuPDF and FinanceBench's
+evidence_page_num (verified in scripts/verify_pages.py). pymupdf4llm counts
+from 1, so we convert. The UI shows page + 1 to humans.
+
+Run:  python -m finrag.ingest          # parse + cache every filing (resumable)
+"""
+import json
+from functools import lru_cache
+
+import pymupdf
+from langchain_core.documents import Document
+
+from evals.datasets import read_jsonl
+from finrag import config
+
+
+@lru_cache
+def doc_catalog() -> dict[str, dict]:
+    """doc_name -> {company, doc_type, doc_period}, taken from our questions."""
+    catalog = {}
+    for split in ("dev", "test"):
+        for q in read_jsonl(config.QUESTIONS_DIR / f"{split}.jsonl"):
+            catalog[q["doc_name"]] = {
+                "company": q["company"],
+                "doc_type": q["doc_type"],
+                "doc_period": q["doc_period"],
+            }
+    return catalog
+
+
+# --- parsers: PDF -> list of (page_index, text) ---------------------------
+
+def parse_plain(doc_name: str) -> list[tuple[int, str]]:
+    with pymupdf.open(config.RAW_PDF_DIR / f"{doc_name}.pdf") as pdf:
+        return [(page.number, page.get_text()) for page in pdf]
+
+
+def cache_path(doc_name: str):
+    return config.PARSED_DIR / f"{doc_name}.jsonl"
+
+
+def parse_markdown(doc_name: str) -> list[tuple[int, str]]:
+    """Markdown per page, from cache if present, else parse and cache."""
+    path = cache_path(doc_name)
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            return [(r["page"], r["text"]) for r in map(json.loads, f)]
+
+    import pymupdf4llm  # slow import; only needed when actually parsing
+
+    chunks = pymupdf4llm.to_markdown(
+        str(config.RAW_PDF_DIR / f"{doc_name}.pdf"),
+        page_chunks=True, show_progress=False,
+    )
+    pages = [(c["metadata"]["page_number"] - 1, c["text"]) for c in chunks]  # 1-based -> 0-based
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")  # write then rename: a crash never leaves half a cache
+    with open(tmp, "w", encoding="utf-8") as f:
+        for page, text in pages:
+            f.write(json.dumps({"page": page, "text": text}, ensure_ascii=False) + "\n")
+    tmp.replace(path)
+    return pages
+
+
+PARSERS = {"plain": parse_plain, "markdown": parse_markdown}
+
+
+# --- loader: the LangChain-facing part -------------------------------------
+
+def load_pdf(doc_name: str, parser: str = config.PARSER) -> list[Document]:
+    """Load one filing: a list of Documents, one per page, with metadata.
+
+    A LangChain "loader" is just: file in, list[Document] out. We write our
+    own instead of langchain-community's PyMuPDFLoader (that package is being
+    sunset), and keep only the metadata we actually use.
+    """
+    info = doc_catalog()[doc_name]
+    pages = PARSERS[parser](doc_name)
+    return [
+        Document(
+            page_content=text,
+            metadata={
+                "doc_name": doc_name,
+                "company": info["company"],
+                "doc_type": info["doc_type"],
+                "doc_period": info["doc_period"],
+                "page": page,                 # 0-based
+                "total_pages": len(pages),
+            },
+        )
+        for page, text in pages
+    ]
+
+
+def load_all(parser: str = config.PARSER) -> list[Document]:
+    """Every page of every filing in the subset."""
+    docs = []
+    for name in sorted(doc_catalog()):
+        docs.extend(load_pdf(name, parser))
+    return docs
+
+
+if __name__ == "__main__":
+    import time
+
+    names = sorted(doc_catalog())
+    start = time.perf_counter()
+    for i, name in enumerate(names, 1):
+        cached = cache_path(name).exists()
+        t = time.perf_counter()
+        n = len(parse_markdown(name))
+        status = "cached" if cached else f"{time.perf_counter() - t:.0f}s"
+        print(f"[{i}/{len(names)}] {name}: {n} pages ({status})", flush=True)
+
+    docs = load_all("markdown")
+    chars = sum(len(d.page_content) for d in docs)
+    print(f"\nDone in {(time.perf_counter() - start) / 60:.1f} min: {len(docs)} pages, "
+          f"{chars / 1e6:.1f}M characters (~{chars / 4 / 1e6:.1f}M tokens)")

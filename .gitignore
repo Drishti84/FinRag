@@ -18,3 +18,7 @@ data/index/
 
 # build artifacts
 *.egg-info/
+
+# logs
+*.log
+data/parse_log.txt

@@ -11,6 +11,8 @@ dependencies = [
     "langchain",
     "langchain-groq",
     "langchain-google-genai",
+    "pymupdf",
+    "pymupdf4llm",
 ]
 
 [build-system]

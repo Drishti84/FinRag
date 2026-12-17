@@ -12,6 +12,7 @@ load_dotenv(ROOT / ".env")
 # --- paths ---------------------------------------------------------------
 DATA_DIR = ROOT / "data"
 RAW_PDF_DIR = DATA_DIR / "raw"            # downloaded PDFs (git-ignored)
+PARSED_DIR = DATA_DIR / "processed"       # cached markdown per page (git-ignored)
 QUESTIONS_DIR = DATA_DIR / "questions"    # dev/test question files (committed)
 INDEX_DIR = DATA_DIR / "index"            # Chroma vector store (git-ignored)
 RESULTS_DIR = ROOT / "results"
@@ -22,6 +23,11 @@ PDF_URL_TEMPLATE = "https://github.com/patronus-ai/financebench/raw/main/pdfs/{d
 MIN_QUESTIONS_PER_DOC = 2   # keep only docs with at least this many questions
 DEV_SIZE = 20               # questions we may look at while tuning
 SEED = 42
+
+# --- parsing -------------------------------------------------------------
+# "markdown": pymupdf4llm, keeps table rows intact (~0.7 s/page, cached once)
+# "plain":    PyMuPDF get_text(), fast but tables lose their structure
+PARSER = "markdown"
 
 # --- models (checked available on free tiers, 2026-12-16) ----------------
 GENERATOR_MODEL = "openai/gpt-oss-120b"     # Groq

@@ -52,5 +52,7 @@ EMBED_MODEL = "BAAI/bge-small-en-v1.5"   # 384-dim, ~33M params, runs on CPU
 
 # --- models (checked available on free tiers, 2026-12-16) ----------------
 GENERATOR_MODEL = "openai/gpt-oss-120b"     # Groq
-JUDGE_MODEL = "gemini-3.5-flash"            # Google AI Studio
-JUDGE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+# Judge: flash-lite, not flash. On the free tier, gemini-3.5-flash queued for
+# 55-255 s per call even with thinking off (tested 2026-12-17); flash-lite
+# answers in ~7 s. Judge quality is checked against human labels (Day 8).
+JUDGE_MODEL = "gemini-3.5-flash-lite"       # Google AI Studio

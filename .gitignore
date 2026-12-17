@@ -24,3 +24,4 @@ data/index/
 data/parse_log.txt
 data/index_log.txt
 data/cache/
+data/eval_log.txt

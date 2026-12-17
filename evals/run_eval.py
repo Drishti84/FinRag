@@ -44,6 +44,13 @@ def summarize(rows: list[dict]) -> dict:
         if "judgement" in rs[0]:
             for v in VERDICTS:
                 s[v] = round(100 * sum(r["judgement"]["verdict"] == v for r in rs) / len(rs), 1)
+        answered = [r for r in rs if r.get("faithfulness")]
+        if answered:
+            # faithfulness: mean share of supported claims over answered questions
+            # unsupported_rate: share of answers with at least one unsupported claim
+            s["faithfulness"] = round(100 * sum(r["faithfulness"]["score"] for r in answered) / len(answered), 1)
+            s["unsupported_rate"] = round(100 * sum(r["faithfulness"]["score"] < 1 for r in answered) / len(answered), 1)
+            s["n_answered"] = len(answered)
         return s
     by_type = defaultdict(list)
     for r in rows:
@@ -63,7 +70,8 @@ def main() -> None:
     questions = read_jsonl(config.QUESTIONS_DIR / f"{args.split}.jsonl")
     vs = get_vectorstore(args.collection)
     if args.answers:
-        from evals.judges import judge_correctness
+        from evals.judges import judge_correctness, judge_faithfulness
+        from finrag.generate import format_context
         from finrag.llm_cache import enable_cache
         from finrag.pipeline import build_answer_chain
         cache = enable_cache()
@@ -85,8 +93,11 @@ def main() -> None:
             row["gold_answer"] = q["answer"]
             row["answer"] = answer_chain.invoke({"question": q["question"], "docs": docs})
             row["judgement"] = judge_correctness(q, row["answer"])
-            print(f"  [{i}/{len(questions)}] {row['judgement']['verdict']:18} "
-                  f"({row['judgement']['method']})  {q['question'][:60]}", flush=True)
+            row["faithfulness"] = judge_faithfulness(format_context(docs), row["answer"])
+            f = row["faithfulness"]
+            faith = f"faith {f['n_supported']}/{f['n_claims']}" if f else "faith -"
+            print(f"  [{i}/{len(questions)}] {row['judgement']['verdict']:18} {faith:12} "
+                  f"({row['judgement']['method']})  {q['question'][:55]}", flush=True)
         rows.append(row)
     secs = time.perf_counter() - t0
 
@@ -116,6 +127,11 @@ def main() -> None:
         print(f"{'OVERALL':22}" + "".join(f"{summary['overall'][v]:>18}%" for v in VERDICTS))
         for t, s in summary["by_question_type"].items():
             print(f"{t + f' (n={s[chr(110)]})':22}" + "".join(f"{s[v]:>18}%" for v in VERDICTS))
+        o = summary["overall"]
+        if "faithfulness" in o:
+            print(f"\nFAITHFULNESS over {o['n_answered']} answered questions: "
+                  f"{o['faithfulness']}% of claims supported; "
+                  f"{o['unsupported_rate']}% of answers contain an unsupported claim")
         print(f"\nLLM cache: {cache.hits} hits, {cache.misses} misses (misses = paid API calls)")
     print(f"\nsaved to results/{run_id}/")
 

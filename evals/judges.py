@@ -107,6 +107,66 @@ def get_judge():
     return JUDGE_PROMPT | llm.with_structured_output(Judgement)
 
 
+# --- faithfulness: is every claim backed by the retrieved sources? --------
+#
+# Correctness compares the answer with the GOLD answer.
+# Faithfulness compares the answer with the CONTEXT the model was given.
+# They are independent:
+#   faithful + correct     good retrieval, good generation
+#   faithful + incorrect   retrieval fed wrong evidence; model used it honestly
+#   unfaithful + correct   model used outside knowledge (lucky, not grounded)
+#   unfaithful + incorrect hallucination
+# Method (the same idea RAGAS uses): split the answer into atomic claims, then
+# check each claim against the sources. Score = supported / total claims.
+
+class Claim(BaseModel):
+    claim: str = Field(description="One atomic factual statement from the answer.")
+    status: Literal["supported", "not_supported"] = Field(
+        description="supported = stated in, or correctly computed from, the sources.")
+    source: int | None = Field(default=None, description="Source number that supports it, if any.")
+
+
+class FaithfulnessResult(BaseModel):
+    claims: list[Claim]
+
+
+FAITH_SYSTEM = """You check whether an answer is grounded in its sources.
+
+1. Split the ANSWER into atomic factual claims: each figure, fact or conclusion is
+   one claim. Skip citations, hedges and restatements of the question.
+2. For each claim decide:
+   - supported: the sources state it, or it follows by correct arithmetic from
+     figures in the sources (check the arithmetic yourself).
+   - not_supported: absent from the sources, contradicts them, or the arithmetic
+     is wrong.
+Use ONLY the sources, never your own knowledge, even if the claim is true."""
+
+FAITH_HUMAN = """SOURCES:
+{context}
+
+ANSWER:
+{answer}"""
+
+FAITH_PROMPT = ChatPromptTemplate.from_messages([("system", FAITH_SYSTEM), ("human", FAITH_HUMAN)])
+
+
+@lru_cache
+def get_faithfulness_judge():
+    llm = ChatGoogleGenerativeAI(model=config.JUDGE_MODEL, max_retries=3)
+    return FAITH_PROMPT | llm.with_structured_output(FaithfulnessResult)
+
+
+def judge_faithfulness(context: str, answer: str) -> dict | None:
+    """None for abstentions: an answer with no claims has nothing to check."""
+    if NOT_FOUND.lower() in answer.lower():
+        return None
+    result = get_faithfulness_judge().invoke({"context": context, "answer": answer})
+    claims = [c.model_dump() for c in result.claims]
+    supported = sum(c["status"] == "supported" for c in claims)
+    return {"score": supported / len(claims) if claims else 1.0,
+            "n_claims": len(claims), "n_supported": supported, "claims": claims}
+
+
 def judge_correctness(q: dict, answer: str) -> dict:
     if NOT_FOUND.lower() in answer.lower():
         return {"verdict": "abstained", "method": "rule", "reasoning": "Model abstained."}

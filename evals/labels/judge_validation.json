@@ -1,0 +1,14 @@
+{
+  "description": "Reference grades for the correctness judge on the 9 answered dev questions (run 20261217-235245_dev_v2_answers_faith). Graders did not see the judge's verdict. The 11 abstentions are graded by an exact-match rule and are not included.",
+  "labels": [
+    {"id": "financebench_id_00517", "topic": "Boeing segments over 20% of revenue", "label": "correct",           "labeler": "human",  "note": "Same figures; ours keeps one decimal, gold rounds."},
+    {"id": "financebench_id_01009", "topic": "PepsiCo geographies",                 "label": "correct",           "labeler": "human",  "note": ""},
+    {"id": "financebench_id_00995", "topic": "AMD major products",                  "label": "partially_correct", "labeler": "human",  "note": "Missing DPUs, FPGAs and semi-custom chips."},
+    {"id": "financebench_id_02987", "topic": "Activision fixed asset turnover",     "label": "correct",           "labeler": "claude", "note": "Exact match, 24.26."},
+    {"id": "financebench_id_01474", "topic": "PepsiCo guidance raise reason",       "label": "correct",           "labeler": "claude", "note": "Strong Q1 start, with extra detail."},
+    {"id": "financebench_id_00382", "topic": "MGM top EBITDAR region",              "label": "correct",           "labeler": "claude", "note": "Right region; omits the ~90% share, which is supporting detail."},
+    {"id": "financebench_id_00283", "topic": "Pfizer Upjohn future cost",           "label": "incorrect",         "labeler": "claude", "note": "$175M vs gold $77.78M."},
+    {"id": "financebench_id_00882", "topic": "PepsiCo revolving credit capacity",   "label": "correct",           "labeler": "claude", "note": "$8.4B, exact."},
+    {"id": "financebench_id_01491", "topic": "J&J Kenvue cash proceeds",            "label": "correct",           "labeler": "claude", "note": "$13.2B, exact."}
+  ]
+}

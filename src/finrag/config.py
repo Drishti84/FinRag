@@ -38,7 +38,14 @@ CHUNK_OVERLAP = 64
 MIN_CHUNK_CHARS = 50   # drop fragments like a lone "Table of Contents" line
 
 # --- vector store ----------------------------------------------------------
-COLLECTION = "finrag"
+COLLECTION = "finrag_v2"   # default index; see INDEX_VARIANTS and results/ for why
+
+# Chunking experiments. Each lives in its own Chroma collection so runs can
+# be compared side by side with evals.run_eval --collection <name>.
+INDEX_VARIANTS = {
+    "finrag":    {"chunk_size": 500, "chunk_overlap": 64, "merge_under": 0},    # baseline
+    "finrag_v2": {"chunk_size": 400, "chunk_overlap": 64, "merge_under": 100},  # merge heading fragments
+}
 
 # --- embeddings ----------------------------------------------------------
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"   # 384-dim, ~33M params, runs on CPU

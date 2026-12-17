@@ -1,0 +1,10 @@
+{
+  "name": "company_filter",
+  "split": "dev",
+  "collection": "finrag",
+  "filter": "company",
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 2.9
+}

@@ -135,15 +135,55 @@ def get_splitter(chunk_size: int = config.CHUNK_SIZE,
     )
 
 
+MODEL_MAX_TOKENS = 510   # bge reads 512 incl. [CLS] and [SEP]
+
+
+def merge_small_chunks(chunks: list[Document], merge_under: int, count) -> list[Document]:
+    """Fold chunks shorter than `merge_under` tokens into the next chunk of the
+    same page (or the previous one, if it is the page's last chunk).
+
+    Why: the splitter cuts at blank lines, so a heading above a big table
+    ("Consolidated Statement of Cash Flows, PepsiCo") becomes its own ~40-token
+    chunk. Its vector is mostly "PepsiCo", so it outranks real content for
+    every PepsiCo question (a "hub" chunk), while the table loses its title.
+    Merging fixes both. A merge is skipped if it would exceed the model limit.
+    """
+    out: list[Document] = []
+    carry = ""
+    for i, c in enumerate(chunks):
+        text = (carry + "\n\n" + c.page_content) if carry else c.page_content
+        carry = ""
+        nxt = chunks[i + 1] if i + 1 < len(chunks) else None
+        same_page_next = nxt is not None and (nxt.metadata["doc_name"], nxt.metadata["page"]) == \
+            (c.metadata["doc_name"], c.metadata["page"])
+        n = count(text)
+        if n < merge_under and same_page_next and n + count(nxt.page_content) <= MODEL_MAX_TOKENS:
+            carry = text                                   # prepend to the next chunk
+            continue
+        prev = out[-1] if out else None
+        if (n < merge_under and not same_page_next and prev is not None
+                and (prev.metadata["doc_name"], prev.metadata["page"]) ==
+                    (c.metadata["doc_name"], c.metadata["page"])
+                and count(prev.page_content) + n <= MODEL_MAX_TOKENS):
+            prev.page_content += "\n\n" + text             # append to the previous chunk
+            continue
+        out.append(Document(page_content=text, metadata=dict(c.metadata)))
+    return out
+
+
 def split_documents(pages: list[Document], chunk_size: int = config.CHUNK_SIZE,
-                    chunk_overlap: int = config.CHUNK_OVERLAP) -> list[Document]:
+                    chunk_overlap: int = config.CHUNK_OVERLAP,
+                    merge_under: int = 0) -> list[Document]:
     """Split page Documents into chunk Documents.
 
     We split each page on its own, so a chunk never spans two pages and its
     `page` metadata (copied from the page) is always exact for citations.
+    merge_under > 0 folds tiny chunks into their neighbours (see above).
     """
     splitter = get_splitter(chunk_size, chunk_overlap)
     chunks = splitter.split_documents(pages)
+    if merge_under:
+        chunks = merge_small_chunks(chunks, merge_under, splitter._length_function)
     # Number the chunks within each page; handy for stable ids and debugging.
     counter: dict[tuple, int] = {}
     for c in chunks:

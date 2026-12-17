@@ -22,10 +22,14 @@ def chunk_id(c: Document) -> str:
     return f"{m['doc_name']}:p{m['page']}:c{m['chunk']}"
 
 
-def get_vectorstore() -> Chroma:
-    """Open (or create) the persisted Chroma collection."""
+def get_vectorstore(collection: str = config.COLLECTION) -> Chroma:
+    """Open (or create) a persisted Chroma collection.
+
+    Different chunking experiments live in different collections of the
+    same database (e.g. "finrag", "finrag_v2"), so they can be compared.
+    """
     return Chroma(
-        collection_name=config.COLLECTION,
+        collection_name=collection,
         embedding_function=get_embeddings(),
         persist_directory=str(config.INDEX_DIR),
         # Distance for the HNSW graph. Vectors are normalized, so cosine
@@ -34,12 +38,14 @@ def get_vectorstore() -> Chroma:
     )
 
 
-def build_index(batch_size: int = 256) -> Chroma:
+def build_index(collection: str = config.COLLECTION, batch_size: int = 256) -> Chroma:
     from finrag.ingest import load_all, split_documents
 
-    chunks = [c for c in split_documents(load_all())
+    params = config.INDEX_VARIANTS[collection]
+    print(f"building '{collection}' with {params}", flush=True)
+    chunks = [c for c in split_documents(load_all(), **params)
               if len(c.page_content.strip()) >= config.MIN_CHUNK_CHARS]
-    vs = get_vectorstore()
+    vs = get_vectorstore(collection)
 
     existing = set(vs.get(include=[])["ids"])
     todo = [c for c in chunks if chunk_id(c) not in existing]
@@ -60,4 +66,6 @@ def build_index(batch_size: int = 256) -> Chroma:
 
 
 if __name__ == "__main__":
-    build_index()
+    import sys
+
+    build_index(sys.argv[1] if len(sys.argv) > 1 else config.COLLECTION)

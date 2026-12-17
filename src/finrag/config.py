@@ -35,6 +35,10 @@ PARSER = "markdown"
 # silently cut off, so chunks must stay under 510.
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 64
+MIN_CHUNK_CHARS = 50   # drop fragments like a lone "Table of Contents" line
+
+# --- vector store ----------------------------------------------------------
+COLLECTION = "finrag"
 
 # --- embeddings ----------------------------------------------------------
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"   # 384-dim, ~33M params, runs on CPU

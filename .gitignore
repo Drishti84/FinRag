@@ -22,3 +22,4 @@ data/index/
 # logs
 *.log
 data/parse_log.txt
+data/index_log.txt

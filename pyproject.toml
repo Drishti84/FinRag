@@ -13,6 +13,11 @@ dependencies = [
     "langchain-google-genai",
     "pymupdf",
     "pymupdf4llm",
+    "numpy",
+    "torch",  # CPU build: pip install torch --index-url https://download.pytorch.org/whl/cpu
+    "sentence-transformers",
+    "langchain-huggingface",
+    "langchain-text-splitters",
 ]
 
 [build-system]

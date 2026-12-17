@@ -29,6 +29,16 @@ SEED = 42
 # "plain":    PyMuPDF get_text(), fast but tables lose their structure
 PARSER = "markdown"
 
+# --- chunking ------------------------------------------------------------
+# Measured in the embedding model's own tokens. bge-small reads at most 512
+# tokens including 2 special tokens ([CLS], [SEP]); anything longer is
+# silently cut off, so chunks must stay under 510.
+CHUNK_SIZE = 500
+CHUNK_OVERLAP = 64
+
+# --- embeddings ----------------------------------------------------------
+EMBED_MODEL = "BAAI/bge-small-en-v1.5"   # 384-dim, ~33M params, runs on CPU
+
 # --- models (checked available on free tiers, 2026-12-16) ----------------
 GENERATOR_MODEL = "openai/gpt-oss-120b"     # Groq
 JUDGE_MODEL = "gemini-3.5-flash"            # Google AI Studio

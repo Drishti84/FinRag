@@ -114,6 +114,45 @@ def load_all(parser: str = config.PARSER) -> list[Document]:
     return docs
 
 
+# --- step 2: split pages into chunks ----------------------------------------
+
+@lru_cache
+def get_splitter(chunk_size: int = config.CHUNK_SIZE,
+                 chunk_overlap: int = config.CHUNK_OVERLAP):
+    """A splitter that measures length in the embedding model's tokens.
+
+    RecursiveCharacterTextSplitter tries separators in order: paragraph
+    break, line break, space, then single characters. It splits on the
+    coarsest one that gets every piece under chunk_size, so it keeps
+    paragraphs, and markdown table rows (one per line), whole when it can.
+    """
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(config.EMBED_MODEL)
+    return RecursiveCharacterTextSplitter.from_huggingface_tokenizer(
+        tokenizer, chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+    )
+
+
+def split_documents(pages: list[Document], chunk_size: int = config.CHUNK_SIZE,
+                    chunk_overlap: int = config.CHUNK_OVERLAP) -> list[Document]:
+    """Split page Documents into chunk Documents.
+
+    We split each page on its own, so a chunk never spans two pages and its
+    `page` metadata (copied from the page) is always exact for citations.
+    """
+    splitter = get_splitter(chunk_size, chunk_overlap)
+    chunks = splitter.split_documents(pages)
+    # Number the chunks within each page; handy for stable ids and debugging.
+    counter: dict[tuple, int] = {}
+    for c in chunks:
+        key = (c.metadata["doc_name"], c.metadata["page"])
+        c.metadata["chunk"] = counter.get(key, 0)
+        counter[key] = c.metadata["chunk"] + 1
+    return [c for c in chunks if c.page_content.strip()]
+
+
 if __name__ == "__main__":
     import time
 

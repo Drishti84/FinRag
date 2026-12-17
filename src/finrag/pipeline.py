@@ -32,6 +32,21 @@ def get_retriever(k: int = TOP_K, filter: dict | None = None):
     return get_vectorstore().as_retriever(search_kwargs=search_kwargs)
 
 
+def build_answer_chain():
+    """{"question": str, "docs": list[Document]} -> answer string.
+
+    The generation half on its own, so evals can reuse chunks they already
+    retrieved instead of searching twice.
+    """
+    return (
+        RunnableLambda(lambda x: {"context": format_context(x["docs"]),
+                                  "question": x["question"]})
+        | PROMPT
+        | get_llm()
+        | StrOutputParser()
+    )
+
+
 def build_chain(k: int = TOP_K, filter: dict | None = None):
     """Returns a Runnable: {"question": str} -> {"question", "docs", "answer"}.
 
@@ -39,14 +54,7 @@ def build_chain(k: int = TOP_K, filter: dict | None = None):
     citations and every eval metric need to know what was retrieved.
     """
     retriever = get_retriever(k, filter)
-
-    answer_chain = (
-        RunnableLambda(lambda x: {"context": format_context(x["docs"]),
-                                  "question": x["question"]})
-        | PROMPT
-        | get_llm()
-        | StrOutputParser()
-    )
+    answer_chain = build_answer_chain()
 
     return (
         RunnablePassthrough.assign(docs=lambda x: retriever.invoke(x["question"]))

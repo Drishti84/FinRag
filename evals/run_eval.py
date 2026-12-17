@@ -3,6 +3,7 @@
     python -m evals.run_eval --name baseline
     python -m evals.run_eval --name filtered --filter doc
     python -m evals.run_eval --name v2 --collection finrag_v2
+    python -m evals.run_eval --name v2_answers --answers   # + generate and judge
 
 Each run writes:
     config.json         every setting that produced the numbers
@@ -22,7 +23,9 @@ from finrag import config
 from finrag.index import get_vectorstore
 
 K = 10
+ANSWER_K = 5   # the LLM sees the top 5 chunks
 METRICS = ["hit@1", "hit@3", "hit@5", "hit@10", "mrr", "page_recall@5"]
+VERDICTS = ["correct", "partially_correct", "incorrect", "abstained"]
 
 
 def build_filter(kind: str, q: dict) -> dict | None:
@@ -37,7 +40,11 @@ def build_filter(kind: str, q: dict) -> dict | None:
 
 def summarize(rows: list[dict]) -> dict:
     def avg(rs):
-        return {m: round(100 * sum(r["scores"][m] for r in rs) / len(rs), 1) for m in METRICS} | {"n": len(rs)}
+        s = {m: round(100 * sum(r["scores"][m] for r in rs) / len(rs), 1) for m in METRICS} | {"n": len(rs)}
+        if "judgement" in rs[0]:
+            for v in VERDICTS:
+                s[v] = round(100 * sum(r["judgement"]["verdict"] == v for r in rs) / len(rs), 1)
+        return s
     by_type = defaultdict(list)
     for r in rows:
         by_type[r["question_type"]].append(r)
@@ -50,22 +57,37 @@ def main() -> None:
     ap.add_argument("--split", default="dev", choices=["dev", "test"])
     ap.add_argument("--collection", default=config.COLLECTION)
     ap.add_argument("--filter", default="none", choices=["none", "doc", "company"])
+    ap.add_argument("--answers", action="store_true", help="also generate answers and judge them")
     args = ap.parse_args()
 
     questions = read_jsonl(config.QUESTIONS_DIR / f"{args.split}.jsonl")
     vs = get_vectorstore(args.collection)
+    if args.answers:
+        from evals.judges import judge_correctness
+        from finrag.llm_cache import enable_cache
+        from finrag.pipeline import build_answer_chain
+        cache = enable_cache()
+        answer_chain = build_answer_chain()
 
     rows, t0 = [], time.perf_counter()
-    for q in questions:
+    for i, q in enumerate(questions, 1):
         hits = vs.similarity_search_with_score(q["question"], k=K, filter=build_filter(args.filter, q))
         retrieved = [(d.metadata["doc_name"], d.metadata["page"]) for d, _ in hits]
-        rows.append({
+        row = {
             "id": q["id"], "question_type": q["question_type"], "question": q["question"],
             "doc_name": q["doc_name"], "relevant_pages": [sorted(g) for g in relevant_pages(q)],
             "retrieved": [{"doc": d.metadata["doc_name"], "page": d.metadata["page"],
                            "chunk": d.metadata["chunk"], "distance": round(s, 4)} for d, s in hits],
             "scores": score_question(q, retrieved),
-        })
+        }
+        if args.answers:
+            docs = [d for d, _ in hits[:ANSWER_K]]
+            row["gold_answer"] = q["answer"]
+            row["answer"] = answer_chain.invoke({"question": q["question"], "docs": docs})
+            row["judgement"] = judge_correctness(q, row["answer"])
+            print(f"  [{i}/{len(questions)}] {row['judgement']['verdict']:18} "
+                  f"({row['judgement']['method']})  {q['question'][:60]}", flush=True)
+        rows.append(row)
     secs = time.perf_counter() - t0
 
     run_id = f"{datetime.now():%Y%m%d-%H%M%S}_{args.split}_{args.name}"
@@ -73,6 +95,10 @@ def main() -> None:
     out.mkdir(parents=True)
     run_config = vars(args) | {"k": K, "embed_model": config.EMBED_MODEL,
                                "n_questions": len(questions), "seconds": round(secs, 1)}
+    if args.answers:
+        run_config |= {"answer_k": ANSWER_K, "generator": config.GENERATOR_MODEL,
+                       "judge": config.JUDGE_MODEL, "cache_hits": cache.hits,
+                       "cache_misses": cache.misses}
     (out / "config.json").write_text(json.dumps(run_config, indent=2))
     with open(out / "per_question.jsonl", "w", encoding="utf-8") as f:
         for r in rows:
@@ -85,6 +111,12 @@ def main() -> None:
     print(f"{'OVERALL':22}" + "".join(f"{summary['overall'][m]:>14}%" for m in METRICS))
     for t, s in summary["by_question_type"].items():
         print(f"{t + f' (n={s[chr(110)]})':22}" + "".join(f"{s[m]:>14}%" for m in METRICS))
+    if args.answers:
+        print(f"\n{'ANSWERS':22}" + "".join(f"{v:>19}" for v in VERDICTS))
+        print(f"{'OVERALL':22}" + "".join(f"{summary['overall'][v]:>18}%" for v in VERDICTS))
+        for t, s in summary["by_question_type"].items():
+            print(f"{t + f' (n={s[chr(110)]})':22}" + "".join(f"{s[v]:>18}%" for v in VERDICTS))
+        print(f"\nLLM cache: {cache.hits} hits, {cache.misses} misses (misses = paid API calls)")
     print(f"\nsaved to results/{run_id}/")
 
 

@@ -1,0 +1,16 @@
+{
+  "name": "v2_answers",
+  "split": "dev",
+  "collection": "finrag_v2",
+  "filter": "none",
+  "answers": true,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 887.3,
+  "answer_k": 5,
+  "generator": "openai/gpt-oss-120b",
+  "judge": "gemini-3.5-flash",
+  "cache_hits": 0,
+  "cache_misses": 28
+}

@@ -140,3 +140,58 @@ def search(query: str, k: int = 10, mode: str = "hybrid", where: dict | None = N
     else:
         raise ValueError(mode)
     return [(corpus.docs[n], s) for n, s in ranked[:k]]
+
+
+# --- reranking: a cross-encoder re-scores the top candidates ----------------
+#
+# Bi-encoder (our embedding model): question and chunk are embedded
+# SEPARATELY, then compared with one dot product. Fast (chunk vectors are
+# precomputed), but the two texts never "see" each other.
+# Cross-encoder (reranker): question + chunk go through the transformer
+# TOGETHER as one input, "[CLS] question [SEP] chunk [SEP]", and attention
+# runs across both, so it can check "does THIS chunk answer THIS question?"
+# word by word. Far more accurate, but nothing can be precomputed: one full
+# forward pass per (question, chunk) pair. 12,000 chunks per query is too
+# slow; 30 candidates is ~1-3 s on CPU. Hence: retrieve wide, rerank narrow.
+# bge-reranker-base was 33 s/question and 2.5 GB RAM on this laptop (CPU);
+# MiniLM-L6 (22M params) is 4 s and ~0.15 GB.
+RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+
+@lru_cache
+def get_reranker():
+    from sentence_transformers import CrossEncoder
+    return CrossEncoder(RERANK_MODEL, device="cpu", max_length=512)
+
+
+def rerank(query: str, hits: list[tuple[Document, float]], k: int) -> list[tuple[Document, float]]:
+    scores = get_reranker().predict([(query, d.page_content) for d, _ in hits], batch_size=8)
+    order = sorted(range(len(hits)), key=lambda i: -scores[i])
+    return [(hits[i][0], float(scores[i])) for i in order[:k]]
+
+
+# --- small-to-big: search with chunks, read with pages -----------------------
+#
+# Small chunks match precisely (one topic per vector), but a chunk can cut a
+# table in half: 3M's capex line sat in the chunk BELOW the one we retrieved,
+# on the same page. So after ranking chunks, hand the LLM the full page each
+# top chunk came from (deduplicated, in rank order). Pages average ~860 tokens.
+
+@lru_cache(maxsize=64)
+def _pages(doc_name: str) -> dict[int, str]:
+    from finrag.ingest import parse_markdown
+    return dict(parse_markdown(doc_name))
+
+
+def expand_to_pages(hits: list[tuple[Document, float]], max_pages: int) -> list[Document]:
+    out, seen = [], set()
+    for d, _ in hits:
+        key = (d.metadata["doc_name"], d.metadata["page"])
+        if key in seen:
+            continue
+        seen.add(key)
+        meta = {k: v for k, v in d.metadata.items() if k != "chunk"}
+        out.append(Document(page_content=_pages(key[0])[key[1]], metadata=meta))
+        if len(out) == max_pages:
+            break
+    return out

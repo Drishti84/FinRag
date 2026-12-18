@@ -1,0 +1,14 @@
+{
+  "name": "d10_rr30mini_dense_auto",
+  "split": "dev",
+  "collection": "finrag_v2",
+  "filter": "auto",
+  "mode": "dense",
+  "rerank": 30,
+  "pages": 0,
+  "answers": false,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 118.5
+}

@@ -20,7 +20,7 @@ from datetime import datetime
 from evals.datasets import read_jsonl
 from evals.retrieval import relevant_pages, score_question
 from finrag import config
-from finrag.retrieve import search
+from finrag.retrieve import expand_to_pages, rerank, search
 
 K = 10
 ANSWER_K = 5   # the LLM sees the top 5 chunks
@@ -71,6 +71,10 @@ def main() -> None:
     ap.add_argument("--filter", default="none",
                     choices=["none", "doc", "company", "auto_company", "auto"])
     ap.add_argument("--mode", default="dense", choices=["dense", "bm25", "hybrid"])
+    ap.add_argument("--rerank", type=int, default=0, metavar="N",
+                    help="retrieve N candidates and rerank them with a cross-encoder")
+    ap.add_argument("--pages", type=int, default=0, metavar="N",
+                    help="give the LLM the full pages of the top hits (up to N pages) instead of chunks")
     ap.add_argument("--answers", action="store_true", help="also generate answers and judge them")
     args = ap.parse_args()
 
@@ -85,8 +89,10 @@ def main() -> None:
 
     rows, t0 = [], time.perf_counter()
     for i, q in enumerate(questions, 1):
-        hits = search(q["question"], k=K, mode=args.mode,
+        hits = search(q["question"], k=max(K, args.rerank), mode=args.mode,
                       where=build_filter(args.filter, q), collection=args.collection)
+        if args.rerank:
+            hits = rerank(q["question"], hits, K)
         retrieved = [(d.metadata["doc_name"], d.metadata["page"]) for d, _ in hits]
         row = {
             "id": q["id"], "question_type": q["question_type"], "question": q["question"],
@@ -96,7 +102,7 @@ def main() -> None:
             "scores": score_question(q, retrieved),
         }
         if args.answers:
-            docs = [d for d, _ in hits[:ANSWER_K]]
+            docs = expand_to_pages(hits, args.pages) if args.pages else [d for d, _ in hits[:ANSWER_K]]
             row["gold_answer"] = q["answer"]
             row["answer"] = answer_chain.invoke({"question": q["question"], "docs": docs})
             row["judgement"] = judge_correctness(q, row["answer"])

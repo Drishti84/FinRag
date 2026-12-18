@@ -47,6 +47,11 @@ COLLECTION = "finrag_v2"   # default index; see INDEX_VARIANTS and results/ for 
 # property, plant and equipment"), so keyword search was too weak to help.
 RETRIEVAL_MODE = "dense"
 AUTO_FILTER = True
+# Rerank the top RERANK_CANDIDATES with a cross-encoder (0 = off). Dev: hit@3
+# 40% -> 60%, MRR 32.7 -> 46.2 (results/*_dev_d10_rr30mini_dense_auto).
+# Full-page context (--pages) was tried and not adopted: same correct count,
+# 45% slower, and extra text pulled in distractor numbers.
+RERANK_CANDIDATES = 30
 
 # Chunking experiments. Each lives in its own Chroma collection so runs can
 # be compared side by side with evals.run_eval --collection <name>.

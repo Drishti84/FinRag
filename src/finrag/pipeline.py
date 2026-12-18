@@ -30,11 +30,14 @@ def get_retriever(k: int = TOP_K, filter: dict | None = None):
     config.AUTO_FILTER is on; pass a dict to force a specific filter.
     """
     from finrag.query_filters import build_where
-    from finrag.retrieve import search
+    from finrag.retrieve import rerank, search
 
     def retrieve(question: str) -> list:
         where = filter if filter is not None else (build_where(question) if config.AUTO_FILTER else None)
-        return [d for d, _ in search(question, k=k, mode=config.RETRIEVAL_MODE, where=where)]
+        hits = search(question, k=max(k, config.RERANK_CANDIDATES), mode=config.RETRIEVAL_MODE, where=where)
+        if config.RERANK_CANDIDATES:
+            hits = rerank(question, hits, k)
+        return [d for d, _ in hits[:k]]
 
     return RunnableLambda(retrieve)
 

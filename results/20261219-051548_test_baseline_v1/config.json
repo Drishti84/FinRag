@@ -1,0 +1,14 @@
+{
+  "name": "baseline_v1",
+  "split": "test",
+  "collection": "finrag",
+  "filter": "none",
+  "mode": "dense",
+  "rerank": 0,
+  "pages": 0,
+  "answers": false,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 78,
+  "seconds": 25.9
+}

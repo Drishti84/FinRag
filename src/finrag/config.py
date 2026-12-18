@@ -40,6 +40,14 @@ MIN_CHUNK_CHARS = 50   # drop fragments like a lone "Table of Contents" line
 # --- vector store ----------------------------------------------------------
 COLLECTION = "finrag_v2"   # default index; see INDEX_VARIANTS and results/ for why
 
+# Retrieval. Chosen on the dev set (results/*_dev_d9_*): dense + a company/year
+# filter extracted from the question scored hit@5 55%, vs 45% unfiltered.
+# Hybrid (BM25 + dense, RRF) scored lower in every variant (35-45%): question
+# wording ("capital expenditure") differs from filing wording ("purchases of
+# property, plant and equipment"), so keyword search was too weak to help.
+RETRIEVAL_MODE = "dense"
+AUTO_FILTER = True
+
 # Chunking experiments. Each lives in its own Chroma collection so runs can
 # be compared side by side with evals.run_eval --collection <name>.
 INDEX_VARIANTS = {

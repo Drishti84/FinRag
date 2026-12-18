@@ -19,17 +19,24 @@ from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 
 from finrag import config
 from finrag.generate import PROMPT, format_context, get_llm, source_label
-from finrag.index import get_vectorstore
 
 TOP_K = 5
 
 
 def get_retriever(k: int = TOP_K, filter: dict | None = None):
-    """Chroma wrapped as a Runnable: question string in, list[Document] out."""
-    search_kwargs = {"k": k}
-    if filter:
-        search_kwargs["filter"] = filter
-    return get_vectorstore().as_retriever(search_kwargs=search_kwargs)
+    """Retrieval as a Runnable: question string in, list[Document] out.
+
+    filter=None means "work it out from the question" (company + year) when
+    config.AUTO_FILTER is on; pass a dict to force a specific filter.
+    """
+    from finrag.query_filters import build_where
+    from finrag.retrieve import search
+
+    def retrieve(question: str) -> list:
+        where = filter if filter is not None else (build_where(question) if config.AUTO_FILTER else None)
+        return [d for d, _ in search(question, k=k, mode=config.RETRIEVAL_MODE, where=where)]
+
+    return RunnableLambda(retrieve)
 
 
 def build_answer_chain():

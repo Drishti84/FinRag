@@ -1,0 +1,12 @@
+{
+  "name": "d9_bm25_auto_fyfix",
+  "split": "dev",
+  "collection": "finrag_v2",
+  "filter": "auto",
+  "mode": "bm25",
+  "answers": false,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 30.2
+}

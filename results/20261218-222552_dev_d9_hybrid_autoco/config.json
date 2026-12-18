@@ -1,0 +1,12 @@
+{
+  "name": "d9_hybrid_autoco",
+  "split": "dev",
+  "collection": "finrag_v2",
+  "filter": "auto_company",
+  "mode": "hybrid",
+  "answers": false,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 32.3
+}

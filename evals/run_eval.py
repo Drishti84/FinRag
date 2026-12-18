@@ -20,7 +20,7 @@ from datetime import datetime
 from evals.datasets import read_jsonl
 from evals.retrieval import relevant_pages, score_question
 from finrag import config
-from finrag.index import get_vectorstore
+from finrag.retrieve import search
 
 K = 10
 ANSWER_K = 5   # the LLM sees the top 5 chunks
@@ -29,12 +29,17 @@ VERDICTS = ["correct", "partially_correct", "incorrect", "abstained"]
 
 
 def build_filter(kind: str, q: dict) -> dict | None:
+    from finrag.query_filters import build_where
     if kind == "none":
         return None
-    if kind == "doc":       # oracle: we already know which filing the question is about
+    if kind == "doc":           # oracle: told which filing the question is about
         return {"doc_name": q["doc_name"]}
-    if kind == "company":   # realistic: company name is usually in the question
+    if kind == "company":       # oracle: told the company
         return {"company": q["company"]}
+    if kind == "auto_company":  # realistic: company extracted from the question text
+        return build_where(q["question"], use_year=False)
+    if kind == "auto":          # realistic: company + year extracted from the question
+        return build_where(q["question"], use_year=True)
     raise ValueError(kind)
 
 
@@ -63,12 +68,13 @@ def main() -> None:
     ap.add_argument("--name", required=True)
     ap.add_argument("--split", default="dev", choices=["dev", "test"])
     ap.add_argument("--collection", default=config.COLLECTION)
-    ap.add_argument("--filter", default="none", choices=["none", "doc", "company"])
+    ap.add_argument("--filter", default="none",
+                    choices=["none", "doc", "company", "auto_company", "auto"])
+    ap.add_argument("--mode", default="dense", choices=["dense", "bm25", "hybrid"])
     ap.add_argument("--answers", action="store_true", help="also generate answers and judge them")
     args = ap.parse_args()
 
     questions = read_jsonl(config.QUESTIONS_DIR / f"{args.split}.jsonl")
-    vs = get_vectorstore(args.collection)
     if args.answers:
         from evals.judges import judge_correctness, judge_faithfulness
         from finrag.generate import format_context
@@ -79,13 +85,14 @@ def main() -> None:
 
     rows, t0 = [], time.perf_counter()
     for i, q in enumerate(questions, 1):
-        hits = vs.similarity_search_with_score(q["question"], k=K, filter=build_filter(args.filter, q))
+        hits = search(q["question"], k=K, mode=args.mode,
+                      where=build_filter(args.filter, q), collection=args.collection)
         retrieved = [(d.metadata["doc_name"], d.metadata["page"]) for d, _ in hits]
         row = {
             "id": q["id"], "question_type": q["question_type"], "question": q["question"],
             "doc_name": q["doc_name"], "relevant_pages": [sorted(g) for g in relevant_pages(q)],
             "retrieved": [{"doc": d.metadata["doc_name"], "page": d.metadata["page"],
-                           "chunk": d.metadata["chunk"], "distance": round(s, 4)} for d, s in hits],
+                           "chunk": d.metadata["chunk"], "score": round(s, 4)} for d, s in hits],
             "scores": score_question(q, retrieved),
         }
         if args.answers:

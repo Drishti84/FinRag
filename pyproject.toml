@@ -18,6 +18,8 @@ dependencies = [
     "sentence-transformers",
     "langchain-huggingface",
     "langchain-text-splitters",
+    "langchain-chroma",
+    "chromadb",
 ]
 
 [build-system]

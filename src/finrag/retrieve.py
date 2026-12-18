@@ -1,0 +1,142 @@
+"""Retrieval: dense (vectors), sparse (BM25 keywords), and hybrid (both, fused).
+
+Dense search matches MEANING: "capex" ~ "purchases of property and equipment".
+It is weak on exact tokens: numbers, rare names, line-item labels.
+BM25 matches WORDS: great for "PP&E", "EBITDAR", "Upjohn", weak on synonyms.
+Hybrid runs both and merges the two ranked lists with Reciprocal Rank Fusion.
+
+BM25 and RRF are written out here (not imported) so the internals are visible.
+"""
+import math
+import re
+from collections import Counter, defaultdict
+from functools import lru_cache
+
+from langchain_core.documents import Document
+
+from finrag import config
+from finrag.embeddings import get_embeddings
+from finrag.index import get_vectorstore
+
+STOPWORDS = set("""a an and are as at be by did do does for from has have how in is it its
+of on or that the their this to was were what when which who why will with""".split())
+
+
+def tokenize(text: str) -> list[str]:
+    """Lowercase words and numbers; '1,577' -> '1577' so figures match either way.
+    'FY2018' / 'FY18' -> '2018': questions say FY2018, filings print 2018."""
+    text = re.sub(r"(?<=\d),(?=\d)", "", text.lower())
+    text = re.sub(r"\bfy\s?(20\d{2})", r"\1", text)
+    text = re.sub(r"\bfy\s?(\d{2})\b", r"20\1", text)
+    return [t for t in re.findall(r"[a-z0-9&]+(?:\.\d+)?", text) if t not in STOPWORDS]
+
+
+# --- the corpus: every chunk of one Chroma collection, loaded once ---------
+
+class Corpus:
+    def __init__(self, collection: str):
+        data = get_vectorstore(collection).get(include=["documents", "metadatas"])
+        self.ids = data["ids"]
+        self.docs = [Document(page_content=t, metadata=m, id=i)
+                     for i, t, m in zip(data["ids"], data["documents"], data["metadatas"])]
+        self.pos = {i: n for n, i in enumerate(self.ids)}
+        self._build_bm25()
+
+    # --- BM25 ------------------------------------------------------------
+    #
+    # score(q, d) = sum over query terms t of
+    #     IDF(t) * tf(t,d) * (k1 + 1) / (tf(t,d) + k1 * (1 - b + b * len(d) / avg_len))
+    #
+    # IDF(t)  = log(1 + (N - df + 0.5) / (df + 0.5)): rare terms count more
+    #           ("EBITDAR" in 30 chunks beats "revenue" in 5,000).
+    # tf part = more occurrences help, but with diminishing returns (k1 caps it).
+    # b       = long chunks get penalised, so they don't win just by having more words.
+    K1, B = 1.5, 0.75
+
+    def _build_bm25(self):
+        toks = [tokenize(d.page_content) for d in self.docs]
+        self.doc_len = [len(t) for t in toks]
+        self.avg_len = sum(self.doc_len) / len(toks)
+        self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)  # term -> [(doc, tf)]
+        for n, t in enumerate(toks):
+            for term, tf in Counter(t).items():
+                self.postings[term].append((n, tf))
+        N = len(toks)
+        self.idf = {term: math.log(1 + (N - len(p) + 0.5) / (len(p) + 0.5))
+                    for term, p in self.postings.items()}
+
+    def bm25(self, query: str, k: int, allowed: set[int] | None = None) -> list[tuple[int, float]]:
+        scores: dict[int, float] = defaultdict(float)
+        for term in set(tokenize(query)):
+            for n, tf in self.postings.get(term, ()):
+                if allowed is not None and n not in allowed:
+                    continue
+                norm = self.K1 * (1 - self.B + self.B * self.doc_len[n] / self.avg_len)
+                scores[n] += self.idf[term] * tf * (self.K1 + 1) / (tf + norm)
+        return sorted(scores.items(), key=lambda x: -x[1])[:k]
+
+    # --- metadata filter, same syntax as Chroma's `where` -------------------
+    def matching(self, where: dict | None) -> set[int] | None:
+        if not where:
+            return None
+        return {n for n, d in enumerate(self.docs) if _match(d.metadata, where)}
+
+
+def _match(meta: dict, where: dict) -> bool:
+    if "$and" in where:
+        return all(_match(meta, w) for w in where["$and"])
+    (key, cond), = where.items()
+    if isinstance(cond, dict) and "$in" in cond:
+        return meta.get(key) in cond["$in"]
+    return meta.get(key) == cond
+
+
+@lru_cache
+def get_corpus(collection: str = config.COLLECTION) -> Corpus:
+    return Corpus(collection)
+
+
+# --- dense search ---------------------------------------------------------
+
+def dense(query: str, k: int, where: dict | None, collection: str) -> list[tuple[int, float]]:
+    corpus = get_corpus(collection)
+    res = get_vectorstore(collection)._collection.query(
+        query_embeddings=[get_embeddings().embed_query(query)], n_results=k, where=where)
+    # Chroma returns cosine DISTANCE (lower = closer); turn into similarity.
+    return [(corpus.pos[i], 1 - d) for i, d in zip(res["ids"][0], res["distances"][0])]
+
+
+# --- Reciprocal Rank Fusion -----------------------------------------------
+#
+# RRF(d) = sum over ranked lists of 1 / (c + rank of d in that list), c = 60.
+# It uses RANKS, not scores: BM25 scores (0..30+) and cosine similarities
+# (0..1) live on different scales, so adding them directly would let BM25
+# dominate. A document ranked well by BOTH lists rises to the top. c dampens
+# the gap between rank 1 and rank 2 so one list can't overrule the other.
+RRF_C = 60
+
+
+def rrf(*ranked_lists: list[tuple[int, float]]) -> list[tuple[int, float]]:
+    fused: dict[int, float] = defaultdict(float)
+    for ranked in ranked_lists:
+        for rank, (n, _) in enumerate(ranked, 1):
+            fused[n] += 1 / (RRF_C + rank)
+    return sorted(fused.items(), key=lambda x: -x[1])
+
+
+# --- the one function the pipeline and evals call ---------------------------
+
+def search(query: str, k: int = 10, mode: str = "hybrid", where: dict | None = None,
+           collection: str = config.COLLECTION, pool: int = 50) -> list[tuple[Document, float]]:
+    """Ranked (Document, score) pairs. mode: 'dense' | 'bm25' | 'hybrid'."""
+    corpus = get_corpus(collection)
+    if mode == "dense":
+        ranked = dense(query, k, where, collection)
+    elif mode == "bm25":
+        ranked = corpus.bm25(query, k, corpus.matching(where))
+    elif mode == "hybrid":
+        ranked = rrf(dense(query, pool, where, collection),
+                     corpus.bm25(query, pool, corpus.matching(where)))
+    else:
+        raise ValueError(mode)
+    return [(corpus.docs[n], s) for n, s in ranked[:k]]

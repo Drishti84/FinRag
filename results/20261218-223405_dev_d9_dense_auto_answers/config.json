@@ -1,0 +1,17 @@
+{
+  "name": "d9_dense_auto_answers",
+  "split": "dev",
+  "collection": "finrag_v2",
+  "filter": "auto",
+  "mode": "dense",
+  "answers": true,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 20,
+  "seconds": 151.4,
+  "answer_k": 5,
+  "generator": "openai/gpt-oss-120b",
+  "judge": "gemini-3.5-flash-lite",
+  "cache_hits": 22,
+  "cache_misses": 15
+}

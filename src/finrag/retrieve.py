@@ -167,7 +167,9 @@ def get_reranker():
 def rerank(query: str, hits: list[tuple[Document, float]], k: int) -> list[tuple[Document, float]]:
     scores = get_reranker().predict([(query, d.page_content) for d, _ in hits], batch_size=8)
     order = sorted(range(len(hits)), key=lambda i: -scores[i])
-    return [(hits[i][0], float(scores[i])) for i in order[:k]]
+    # Raw scores are logits (-10..10); a sigmoid maps them to 0..1 "relevance"
+    # without changing the order.
+    return [(hits[i][0], 1 / (1 + math.exp(-float(scores[i])))) for i in order[:k]]
 
 
 # --- small-to-big: search with chunks, read with pages -----------------------

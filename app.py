@@ -110,7 +110,7 @@ with st.sidebar:
 
     st.subheader("Try an example")
     for ex in EXAMPLES:
-        if st.button(ex, use_container_width=True):
+        if st.button(ex, width="stretch"):
             st.session_state.pending = ex
 
     st.subheader("Filings in the index")

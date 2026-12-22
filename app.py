@@ -31,7 +31,7 @@ st.set_page_config(page_title="FinRAG", page_icon="📊", layout="wide")
 
 EXAMPLES = [
     "What was Boeing's total revenue in FY2022, and which segment contributed the most?",
-    "What is the FY2019 fixed asset turnover ratio for Activision Blizzard?",
+    "How much cash did Johnson & Johnson realise from the separation of Kenvue, as of August 30, 2023?",
     "As of May 26, 2023, how much may PepsiCo borrow under its unsecured revolving credit agreements?",
     "Which region had the highest EBITDAR contribution for MGM during FY2022?",
 ]
@@ -43,8 +43,8 @@ def load():
     get_corpus()                 # Chroma collection + id map, in memory
     get_reranker()               # cross-encoder weights
     search("warm-up", k=1)       # loads the embedding model
-    enable_cache()               # repeated questions cost no API calls
-    return build_answer_chain()
+    cache = enable_cache()       # repeated questions cost no API calls
+    return build_answer_chain(), cache
 
 
 def clean_citations(text: str) -> str:
@@ -52,9 +52,22 @@ def clean_citations(text: str) -> str:
     return re.sub(r"【(\d+)[^】]*】", r"[\1]", text)
 
 
+def passage_labels(hits) -> list[dict]:
+    """Label sources; several passages from one page get "passage 1, 2, ..."."""
+    labels = [source_label(d) for d, _ in hits]
+    seen: dict[str, int] = {}
+    out = []
+    for (d, score), label in zip(hits, labels):
+        if labels.count(label) > 1:
+            seen[label] = seen.get(label, 0) + 1
+            label = f"{label}, passage {seen[label]}"
+        out.append({"label": label, "score": score, "text": d.page_content})
+    return out
+
+
 def answer(question: str, use_rerank: bool) -> dict:
     """Run the pipeline step by step so each step can be shown in the UI."""
-    chain = load()
+    chain, cache = load()
     steps = {}
     with st.status("Thinking...", expanded=False) as status:
         t = time.perf_counter()
@@ -74,14 +87,16 @@ def answer(question: str, use_rerank: bool) -> dict:
 
         t = time.perf_counter()
         status.write(f"Generating with {config.GENERATOR_MODEL}...")
+        hits_before = cache.hits
         text = chain.invoke({"question": question, "docs": [d for d, _ in hits]})
+        steps["cached"] = cache.hits > hits_before
         steps["generate_s"] = time.perf_counter() - t
         status.update(label=f"Done in {steps['retrieve_s'] + steps['generate_s']:.1f}s", state="complete")
 
     return {
         "answer": clean_citations(text),
         "abstained": text.strip().startswith(NOT_FOUND[:40]),
-        "sources": [{"label": source_label(d), "score": s, "text": d.page_content} for d, s in hits],
+        "sources": passage_labels(hits),
         "steps": steps,
     }
 
@@ -99,7 +114,7 @@ def show_answer(msg: dict, show_details: bool) -> None:
         s = msg["steps"]
         st.caption(f"Filter: {s['filter']['company'] or 'any company'}, FY {s['filter']['year'] or 'any'}  ·  "
                    f"retrieval {s['retrieve_s']:.1f}s  ·  generation {s['generate_s']:.1f}s"
-                   f"{' (cached)' if s['generate_s'] < 0.5 else ''}  ·  relevance: {', '.join(f'{x['score']:.2f}' for x in msg['sources'])}")
+                   f"{' (cached)' if s.get('cached') else ''}  ·  relevance: {', '.join(f'{x['score']:.2f}' for x in msg['sources'])}")
 
 
 # --- sidebar ---------------------------------------------------------------

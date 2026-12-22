@@ -40,7 +40,7 @@ class Corpus:
         self.docs = [Document(page_content=t, metadata=m, id=i)
                      for i, t, m in zip(data["ids"], data["documents"], data["metadatas"])]
         self.pos = {i: n for n, i in enumerate(self.ids)}
-        self._build_bm25()
+        # BM25 is built lazily on first use: the default (dense) mode never needs it.
 
     # --- BM25 ------------------------------------------------------------
     #
@@ -66,6 +66,8 @@ class Corpus:
                     for term, p in self.postings.items()}
 
     def bm25(self, query: str, k: int, allowed: set[int] | None = None) -> list[tuple[int, float]]:
+        if not hasattr(self, "postings"):
+            self._build_bm25()
         scores: dict[int, float] = defaultdict(float)
         for term in set(tokenize(query)):
             for n, tf in self.postings.get(term, ()):

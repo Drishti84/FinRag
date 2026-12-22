@@ -9,12 +9,17 @@ Streamlit re-runs this whole script top to bottom on every interaction
     once per server process instead of on every re-run.
 """
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))  # deployed without `pip install -e .`
 import time
 from collections import defaultdict
 
 import streamlit as st
 
 from finrag import config
+from finrag.assets import ensure_assets
 from finrag.generate import NOT_FOUND, source_label
 from finrag.ingest import doc_catalog
 from finrag.llm_cache import enable_cache
@@ -34,6 +39,7 @@ EXAMPLES = [
 
 @st.cache_resource(show_spinner="Loading models and index (first run only)...")
 def load():
+    ensure_assets()              # deployed: download index + cache on first start
     get_corpus()                 # Chroma collection + id map, in memory
     get_reranker()               # cross-encoder weights
     search("warm-up", k=1)       # loads the embedding model

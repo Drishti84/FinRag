@@ -5,6 +5,10 @@ Nothing here calls an LLM: it only reads results/*/summary.json and
 per_question.jsonl written by evals/run_eval.py.
 """
 import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))  # deployed without `pip install -e .`
 from pathlib import Path
 
 import altair as alt

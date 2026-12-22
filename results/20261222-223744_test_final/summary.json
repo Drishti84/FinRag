@@ -1,0 +1,68 @@
+{
+  "overall": {
+    "hit@1": 20.5,
+    "hit@3": 30.8,
+    "hit@5": 33.3,
+    "hit@10": 44.9,
+    "mrr": 27.0,
+    "page_recall@5": 31.0,
+    "n": 78,
+    "correct": 33.3,
+    "partially_correct": 6.4,
+    "incorrect": 9.0,
+    "abstained": 51.3,
+    "faithfulness": 96.3,
+    "unsupported_rate": 5.3,
+    "n_answered": 38
+  },
+  "by_question_type": {
+    "domain-relevant": {
+      "hit@1": 11.4,
+      "hit@3": 25.7,
+      "hit@5": 28.6,
+      "hit@10": 40.0,
+      "mrr": 19.2,
+      "page_recall@5": 26.7,
+      "n": 35,
+      "correct": 28.6,
+      "partially_correct": 8.6,
+      "incorrect": 8.6,
+      "abstained": 54.3,
+      "faithfulness": 100.0,
+      "unsupported_rate": 0.0,
+      "n_answered": 16
+    },
+    "metrics-generated": {
+      "hit@1": 20.0,
+      "hit@3": 20.0,
+      "hit@5": 30.0,
+      "hit@10": 40.0,
+      "mrr": 23.4,
+      "page_recall@5": 30.0,
+      "n": 10,
+      "correct": 40.0,
+      "partially_correct": 0.0,
+      "incorrect": 0.0,
+      "abstained": 60.0,
+      "faithfulness": 100.0,
+      "unsupported_rate": 0.0,
+      "n_answered": 4
+    },
+    "novel-generated": {
+      "hit@1": 30.3,
+      "hit@3": 39.4,
+      "hit@5": 39.4,
+      "hit@10": 51.5,
+      "mrr": 36.3,
+      "page_recall@5": 35.9,
+      "n": 33,
+      "correct": 36.4,
+      "partially_correct": 6.1,
+      "incorrect": 12.1,
+      "abstained": 45.5,
+      "faithfulness": 92.2,
+      "unsupported_rate": 11.1,
+      "n_answered": 18
+    }
+  }
+}

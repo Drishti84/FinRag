@@ -6,13 +6,13 @@ It writes data/questions/dev.jsonl and data/questions/test.jsonl.
 import json
 
 import pandas as pd
-from datasets import load_dataset
 
 from finrag import config
 
 
 def load_financebench() -> pd.DataFrame:
     """All 150 FinanceBench questions as a DataFrame."""
+    from datasets import load_dataset  # lazy: only needed to build the question sets
     return load_dataset(config.FINANCEBENCH_HF_ID, split="train").to_pandas()
 
 

@@ -10,6 +10,7 @@ sunset, so here is the whole idea in ~30 lines on Python's built-in sqlite3.
 
 Usage:  from finrag.llm_cache import enable_cache; enable_cache()
 """
+import json
 import sqlite3
 import threading
 
@@ -22,6 +23,22 @@ from finrag import config
 CACHE_PATH = config.DATA_DIR / "cache" / "llm_cache.sqlite"
 
 
+# Settings that change HOW a call is made, not WHAT the model answers. They
+# are stripped from the key so e.g. adding a timeout keeps old cache entries.
+TRANSPORT_FIELDS = ("timeout", "request_timeout")
+
+
+def cache_key(llm_string: str) -> str:
+    head, sep, tail = llm_string.partition("---")
+    try:
+        spec = json.loads(head)
+    except ValueError:
+        return llm_string
+    for f in TRANSPORT_FIELDS:
+        spec.get("kwargs", {}).pop(f, None)
+    return json.dumps(spec, sort_keys=True) + sep + tail
+
+
 class DiskCache(BaseCache):
     def __init__(self, path=CACHE_PATH):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +49,7 @@ class DiskCache(BaseCache):
         self.hits = self.misses = 0
 
     def lookup(self, prompt: str, llm_string: str):
+        llm_string = cache_key(llm_string)
         with self._lock:
             row = self._db.execute("SELECT value FROM cache WHERE prompt=? AND llm=?",
                                    (prompt, llm_string)).fetchone()
@@ -42,6 +60,7 @@ class DiskCache(BaseCache):
         return None
 
     def update(self, prompt: str, llm_string: str, return_val) -> None:
+        llm_string = cache_key(llm_string)
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO cache VALUES (?, ?, ?)",
                              (prompt, llm_string, dumps(return_val)))

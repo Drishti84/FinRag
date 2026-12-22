@@ -20,7 +20,6 @@ Run:  python -m finrag.ingest          # parse + cache every filing (resumable)
 import json
 from functools import lru_cache
 
-import pymupdf
 from langchain_core.documents import Document
 
 from evals.datasets import read_jsonl
@@ -44,6 +43,7 @@ def doc_catalog() -> dict[str, dict]:
 # --- parsers: PDF -> list of (page_index, text) ---------------------------
 
 def parse_plain(doc_name: str) -> list[tuple[int, str]]:
+    import pymupdf  # lazy: the app never parses PDFs
     with pymupdf.open(config.RAW_PDF_DIR / f"{doc_name}.pdf") as pdf:
         return [(page.number, page.get_text()) for page in pdf]
 

@@ -27,3 +27,4 @@ data/cache/
 data/eval_log.txt
 .playwright-mcp/
 data/streamlit_log.txt
+build/

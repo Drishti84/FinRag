@@ -101,7 +101,7 @@ JUDGE_PROMPT = ChatPromptTemplate.from_messages([("system", JUDGE_SYSTEM), ("hum
 
 @lru_cache
 def get_judge():
-    llm = ChatGoogleGenerativeAI(model=config.JUDGE_MODEL, max_retries=3)
+    llm = ChatGoogleGenerativeAI(model=config.JUDGE_MODEL, max_retries=3, timeout=90)
     # with_structured_output: the model must return JSON matching Judgement,
     # parsed into the pydantic object. No regex on free text.
     return JUDGE_PROMPT | llm.with_structured_output(Judgement)
@@ -152,7 +152,7 @@ FAITH_PROMPT = ChatPromptTemplate.from_messages([("system", FAITH_SYSTEM), ("hum
 
 @lru_cache
 def get_faithfulness_judge():
-    llm = ChatGoogleGenerativeAI(model=config.JUDGE_MODEL, max_retries=3)
+    llm = ChatGoogleGenerativeAI(model=config.JUDGE_MODEL, max_retries=3, timeout=90)
     return FAITH_PROMPT | llm.with_structured_output(FaithfulnessResult)
 
 

@@ -53,4 +53,4 @@ def format_context(docs: list[Document]) -> str:
 def get_llm() -> ChatGroq:
     # temperature=0: the most likely token every time, so runs are as
     # repeatable as the API allows. Evals need that.
-    return ChatGroq(model=config.GENERATOR_MODEL, temperature=0, max_retries=3)
+    return ChatGroq(model=config.GENERATOR_MODEL, temperature=0, max_retries=3, timeout=90)

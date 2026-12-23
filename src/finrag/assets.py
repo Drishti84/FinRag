@@ -14,10 +14,23 @@ ASSET_REPO = "Drishti84/finrag-index"
 
 
 def _has_collection() -> bool:
-    if not (config.INDEX_DIR / "chroma.sqlite3").exists():
+    """Read collection names straight from Chroma's SQLite file.
+
+    Not via chromadb.PersistentClient: a client keeps the database open (and
+    is cached process-wide), so the file couldn't be replaced afterwards, and
+    the app would keep reading the old index through that client.
+    """
+    db = config.INDEX_DIR / "chroma.sqlite3"
+    if not db.exists():
         return False
-    import chromadb
-    names = [c.name for c in chromadb.PersistentClient(str(config.INDEX_DIR)).list_collections()]
+    import sqlite3
+    con = sqlite3.connect(db)
+    try:
+        names = {row[0] for row in con.execute("SELECT name FROM collections")}
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
     return config.COLLECTION in names
 
 

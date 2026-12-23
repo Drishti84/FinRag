@@ -75,10 +75,16 @@ def main() -> None:
                     help="retrieve N candidates and rerank them with a cross-encoder")
     ap.add_argument("--pages", type=int, default=0, metavar="N",
                     help="give the LLM the full pages of the top hits (up to N pages) instead of chunks")
+    ap.add_argument("--rewrite", action="store_true",
+                    help="also search with an LLM rewrite of the question (multi-query + RRF)")
     ap.add_argument("--answers", action="store_true", help="also generate answers and judge them")
     args = ap.parse_args()
 
     questions = read_jsonl(config.QUESTIONS_DIR / f"{args.split}.jsonl")
+    if args.rewrite:
+        from finrag.llm_cache import enable_cache
+        from finrag.query_rewrite import rewrite
+        enable_cache()
     if args.answers:
         from evals.judges import judge_correctness, judge_faithfulness
         from finrag.generate import format_context
@@ -89,8 +95,9 @@ def main() -> None:
 
     rows, t0 = [], time.perf_counter()
     for i, q in enumerate(questions, 1):
+        also = (rewrite(q["question"]),) if args.rewrite else ()
         hits = search(q["question"], k=max(K, args.rerank), mode=args.mode,
-                      where=build_filter(args.filter, q), collection=args.collection)
+                      where=build_filter(args.filter, q), collection=args.collection, also=also)
         if args.rerank:
             hits = rerank(q["question"], hits, K)
         retrieved = [(d.metadata["doc_name"], d.metadata["page"]) for d, _ in hits]

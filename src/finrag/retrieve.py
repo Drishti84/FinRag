@@ -129,10 +129,17 @@ def rrf(*ranked_lists: list[tuple[int, float]]) -> list[tuple[int, float]]:
 # --- the one function the pipeline and evals call ---------------------------
 
 def search(query: str, k: int = 10, mode: str = "hybrid", where: dict | None = None,
-           collection: str = config.COLLECTION, pool: int = 50) -> list[tuple[Document, float]]:
-    """Ranked (Document, score) pairs. mode: 'dense' | 'bm25' | 'hybrid'."""
+           collection: str = config.COLLECTION, pool: int = 50,
+           also: tuple[str, ...] = ()) -> list[tuple[Document, float]]:
+    """Ranked (Document, score) pairs. mode: 'dense' | 'bm25' | 'hybrid'.
+
+    also: extra phrasings of the query (e.g. an LLM rewrite). Each is searched
+    separately and all lists are fused with RRF (multi-query retrieval).
+    """
     corpus = get_corpus(collection)
-    if mode == "dense":
+    if mode == "dense" and also:
+        ranked = rrf(*[dense(q, pool, where, collection) for q in (query, *also)])
+    elif mode == "dense":
         ranked = dense(query, k, where, collection)
     elif mode == "bm25":
         ranked = corpus.bm25(query, k, corpus.matching(where))

@@ -34,7 +34,12 @@ def get_retriever(k: int = TOP_K, filter: dict | None = None):
 
     def retrieve(question: str) -> list:
         where = filter if filter is not None else (build_where(question) if config.AUTO_FILTER else None)
-        hits = search(question, k=max(k, config.RERANK_CANDIDATES), mode=config.RETRIEVAL_MODE, where=where)
+        also = ()
+        if config.QUERY_REWRITE:
+            from finrag.query_rewrite import rewrite
+            also = (rewrite(question),)
+        hits = search(question, k=max(k, config.RERANK_CANDIDATES), mode=config.RETRIEVAL_MODE,
+                      where=where, also=also)
         if config.RERANK_CANDIDATES:
             hits = rerank(question, hits, k)
         return [d for d, _ in hits[:k]]

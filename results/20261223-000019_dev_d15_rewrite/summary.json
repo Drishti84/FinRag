@@ -1,0 +1,40 @@
+{
+  "overall": {
+    "hit@1": 35.0,
+    "hit@3": 60.0,
+    "hit@5": 60.0,
+    "hit@10": 70.0,
+    "mrr": 48.1,
+    "page_recall@5": 52.5,
+    "n": 20
+  },
+  "by_question_type": {
+    "domain-relevant": {
+      "hit@1": 0.0,
+      "hit@3": 33.3,
+      "hit@5": 33.3,
+      "hit@10": 55.6,
+      "mrr": 18.0,
+      "page_recall@5": 27.8,
+      "n": 9
+    },
+    "metrics-generated": {
+      "hit@1": 33.3,
+      "hit@3": 66.7,
+      "hit@5": 66.7,
+      "hit@10": 66.7,
+      "mrr": 50.0,
+      "page_recall@5": 33.3,
+      "n": 3
+    },
+    "novel-generated": {
+      "hit@1": 75.0,
+      "hit@3": 87.5,
+      "hit@5": 87.5,
+      "hit@10": 87.5,
+      "mrr": 81.2,
+      "page_recall@5": 87.5,
+      "n": 8
+    }
+  }
+}

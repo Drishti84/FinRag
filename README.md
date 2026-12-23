@@ -13,25 +13,30 @@ Measured on [FinanceBench](https://github.com/patronus-ai/financebench) question
 
 **Final pipeline, test set (78 unseen questions):**
 
-| | Baseline | Final |
-|---|---|---|
-| Evidence page in the top 5 passages (hit@5) | 24.4% | **33.3%** |
-| Evidence page ranked first (hit@1) | 16.7% | **20.5%** |
-| MRR | 20.7 | **27.0** |
-| Answers correct | | **33.3%** |
-| Answers wrong | | 9.0% |
-| Declined ("filings don't contain the answer") | | 51.3% |
-| Claims supported by the retrieved text (faithfulness) | | **96.3%** |
-
-**What each change did (dev set, hit@5):**
-
-| Step | hit@5 | MRR | Kept? |
+| | Baseline | Reranker (v1) | Final: + headers + query rewriting |
 |---|---|---|---|
-| Baseline: dense search, 500-token chunks | 35% | 25.2 | |
-| Smaller chunks + merge heading fragments | 45% | 28.8 | yes (see caveat below) |
-| Hybrid search (BM25 + dense, reciprocal rank fusion) | 40% | 28.5 | **no** |
-| Company/year filter extracted from the question | 55% | 32.7 | yes |
-| Cross-encoder reranker over the top 30 | 60% | 46.2 | yes |
+| Evidence page in the top 5 passages (hit@5) | 24.4% | 33.3% | **50.0%** |
+| Evidence page in the top 10 (hit@10) | 32.1% | 44.9% | **64.1%** |
+| MRR | 20.7 | 27.0 | **33.6** |
+| Answers correct | | 33.3% | **44.9%** |
+| Answers wrong | | 9.0% | 14.1% |
+| Declined ("filings don't contain the answer") | | 51.3% | 37.2% |
+| Claims supported by the retrieved text (faithfulness) | | 96.3% | 94.8% |
+
+Net effect of contextual headers and query rewriting: 9 more correct answers, 4 more wrong ones and 11 fewer declines. Finding more evidence makes the model answer more often, and not every new answer is right.
+
+**What each change did (hit@5, dev set of 20 and test set of 78):**
+
+| Step | Dev hit@5 | Test hit@5 | Kept? |
+|---|---|---|---|
+| Baseline: dense search, 500-token chunks | 35% | 24.4% | |
+| Smaller chunks + merge heading fragments | 45% | 21.8% | yes, but see below |
+| Hybrid search (BM25 + dense, reciprocal rank fusion) | 40% | | **no** |
+| Company/year filter extracted from the question | 55% | | yes |
+| Cross-encoder reranker over the top 30 | 60% | 33.3% | yes |
+| Query rewriting (multi-query: question + LLM rewrite, fused with RRF) | 60% | 38.5% | yes |
+| Contextual chunk headers (company, filing, section prepended) | 65% | 47.4% | yes |
+| Headers + query rewriting | 65% | **50.0%** | yes (final) |
 
 ### What didn't work (and why)
 
@@ -42,7 +47,7 @@ Measured on [FinanceBench](https://github.com/patronus-ai/financebench) question
 
 ### Reading the numbers
 
-- **Half the questions are declined, by design.** In finance a wrong number is worse than no number, so the prompt tells the model to decline when the sources don't support an answer. Most declines are retrieval misses: the right passage wasn't found.
+- **More than a third of questions are declined, by design.** In finance a wrong number is worse than no number, so the prompt tells the model to decline when the sources don't support an answer. Most declines are retrieval misses: the right passage wasn't found.
 - **Retrieval is the bottleneck.** When the evidence page is in the top 5, answers are mostly right. The one confidently wrong dev answer (Pfizer, $175M vs $77.78M) was *faithful to the wrong passage*: correct arithmetic on the wrong evidence. That's why faithfulness and correctness are measured separately.
 - **Small samples.** 20 dev and 78 test questions give wide error bars. Treat differences of a few points as noise.
 
@@ -51,21 +56,25 @@ Measured on [FinanceBench](https://github.com/patronus-ai/financebench) question
 ```mermaid
 flowchart LR
     Q[Question] --> F[Extract company + fiscal year<br/>rule-based]
-    F --> S[Dense search<br/>bge-small + Chroma HNSW<br/>top 30, filtered]
+    Q --> W[Rewrite in filing vocabulary<br/>gpt-oss-20b]
+    F --> S[Dense search: question + rewrite<br/>bge-small + Chroma HNSW<br/>fused with RRF, top 30, filtered]
+    W --> S
     S --> R[Cross-encoder rerank<br/>MiniLM-L6 → top 5]
     R --> G[Answer with citations<br/>gpt-oss-120b on Groq]
     G --> A[Cited answer<br/>or 'not found']
 
     subgraph Indexing [Indexing, offline]
         P[32 PDFs] --> M[PyMuPDF4LLM<br/>tables kept as Markdown]
-        M --> C[400-token chunks<br/>tiny fragments merged]
-        C --> E[Embed + store<br/>12,197 chunks]
+        M --> C[400-token chunks<br/>tiny fragments merged<br/>+ company / filing / section header]
+        C --> E[Embed + store<br/>12,208 chunks]
     end
     E -.-> S
 ```
 
 - **Parsing:** PyMuPDF4LLM turns pages into Markdown, so financial tables keep their rows and column headers (about half the pages in a sample of filings contain tables).
 - **Chunking:** 400-token chunks, measured with the embedding model's own tokenizer. Fragments under 100 tokens, typically headings orphaned from their tables, are merged into the next chunk.
+- **Contextual headers:** each chunk starts with `[3M | 10-K | FY2018 | Consolidated Statement of Cash Flows]`: the company, filing and the nearest section heading (carried over from earlier pages, since statements continue across pages). A table row like `|Purchases of PP&E|(1,577)|` otherwise looks like every other cash-flow row in 32 filings. This was the largest single gain (test hit@5 33% → 47%).
+- **Query rewriting:** a small LLM restates the question in the filing's words ("capex" → "Consolidated Statements of Cash Flows: Purchases of property, plant and equipment"). The rewrite is searched *alongside* the original question and the two result lists are fused, so a bad rewrite can't remove what the question alone would find.
 - **Metadata filter:** the company and fiscal year are pulled out of the question with rules (company 96/98, year 88/98 correct). The year filter also accepts the year before, because forward-looking questions are answered by the previous year's filing.
 - **Reranking:** retrieve wide with a fast bi-encoder, then re-score 30 candidates with a cross-encoder that reads the question and passage together.
 - **Generation:** numbered sources, mandatory `[n]` citations, formulas shown for computed figures, and an exact "not found" reply when the answer isn't there.

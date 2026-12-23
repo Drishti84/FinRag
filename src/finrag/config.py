@@ -38,7 +38,7 @@ CHUNK_OVERLAP = 64
 MIN_CHUNK_CHARS = 50   # drop fragments like a lone "Table of Contents" line
 
 # --- vector store ----------------------------------------------------------
-COLLECTION = "finrag_v2"   # default index; see INDEX_VARIANTS and results/ for why
+COLLECTION = "finrag_v3"   # default index: v2 chunks + contextual headers (results/*_d15_*)
 
 # Retrieval. Chosen on the dev set (results/*_dev_d9_*): dense + a company/year
 # filter extracted from the question scored hit@5 55%, vs 45% unfiltered.
@@ -52,12 +52,17 @@ AUTO_FILTER = True
 # Full-page context (--pages) was tried and not adopted: same correct count,
 # 45% slower, and extra text pulled in distractor numbers.
 RERANK_CANDIDATES = 30
+# Also search with an LLM rewrite of the question in filing vocabulary
+# (multi-query + RRF). Test hit@5: 33.3% -> 38.5% alone, 50.0% with headers.
+QUERY_REWRITE = True
 
 # Chunking experiments. Each lives in its own Chroma collection so runs can
 # be compared side by side with evals.run_eval --collection <name>.
 INDEX_VARIANTS = {
     "finrag":    {"chunk_size": 500, "chunk_overlap": 64, "merge_under": 0},    # baseline
     "finrag_v2": {"chunk_size": 400, "chunk_overlap": 64, "merge_under": 100},  # merge heading fragments
+    "finrag_v3": {"chunk_size": 400, "chunk_overlap": 64, "merge_under": 100,   # + contextual headers
+                  "headers": True},
 }
 
 # --- embeddings ----------------------------------------------------------

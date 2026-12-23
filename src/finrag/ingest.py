@@ -18,6 +18,7 @@ from 1, so we convert. The UI shows page + 1 to humans.
 Run:  python -m finrag.ingest          # parse + cache every filing (resumable)
 """
 import json
+import re
 from functools import lru_cache
 
 from langchain_core.documents import Document
@@ -171,9 +172,54 @@ def merge_small_chunks(chunks: list[Document], merge_under: int, count) -> list[
     return out
 
 
+# --- contextual chunk headers ------------------------------------------------
+#
+# A chunk like "|Purchases of PP&E|(1,577)|(1,373)|..." doesn't say which
+# company, filing or statement it belongs to; on its own its embedding looks
+# like every other cash-flow row in 32 filings. Prepending
+#   [3M | 10-K | FY2018 | Consolidated Statement of Cash Flows]
+# puts that context into the vector (and in front of the reranker and LLM).
+# The section is the last Markdown heading above the chunk, carried over from
+# earlier pages because statements often continue onto the next page.
+
+_HEADING = re.compile(r"^#{1,6}\s+(.+)$", re.MULTILINE)
+
+
+def _clean_heading(h: str) -> str:
+    h = re.sub(r"<[^>]+>|[*_`]", "", h)
+    return re.sub(r"\s+", " ", h).strip()[:120]
+
+
+def add_context_headers(chunks: list[Document], pages: list[Document]) -> list[Document]:
+    headings: dict[tuple, list[tuple[int, str]]] = {}
+    for p in pages:
+        key = (p.metadata["doc_name"], p.metadata["page"])
+        headings[key] = [(m.start(), _clean_heading(m.group(1))) for m in _HEADING.finditer(p.page_content)
+                         if _clean_heading(m.group(1)) and _clean_heading(m.group(1)) != "Table of Contents"]
+    page_text = {(p.metadata["doc_name"], p.metadata["page"]): p.page_content for p in pages}
+    carry: dict[str, str] = {}          # doc -> last heading seen on an earlier page
+    last_page: dict[str, int] = {}
+    for c in sorted(chunks, key=lambda c: (c.metadata["doc_name"], c.metadata["page"])):
+        doc, page = c.metadata["doc_name"], c.metadata["page"]
+        if last_page.get(doc) != page:  # new page: carry over the previous page's last heading
+            prev = headings.get((doc, last_page.get(doc, -1)), [])
+            if prev:
+                carry[doc] = prev[-1][1]
+            last_page[doc] = page
+        pos = page_text[(doc, page)].find(c.page_content[:80])
+        # a heading in the first ~300 characters of the chunk names it too
+        above = [h for start, h in headings.get((doc, page), []) if pos < 0 or start <= pos + 300]
+        section = above[-1] if above else carry.get(doc, "")
+        m = c.metadata
+        dtype = {"10k": "10-K", "10q": "10-Q", "8k": "8-K"}.get(m["doc_type"], m["doc_type"].upper())
+        tag = " | ".join(x for x in (m["company"], dtype, f"FY{m['doc_period']}", section) if x)
+        c.page_content = f"[{tag}]\n{c.page_content}"
+    return chunks
+
+
 def split_documents(pages: list[Document], chunk_size: int = config.CHUNK_SIZE,
                     chunk_overlap: int = config.CHUNK_OVERLAP,
-                    merge_under: int = 0) -> list[Document]:
+                    merge_under: int = 0, headers: bool = False) -> list[Document]:
     """Split page Documents into chunk Documents.
 
     We split each page on its own, so a chunk never spans two pages and its
@@ -190,7 +236,8 @@ def split_documents(pages: list[Document], chunk_size: int = config.CHUNK_SIZE,
         key = (c.metadata["doc_name"], c.metadata["page"])
         c.metadata["chunk"] = counter.get(key, 0)
         counter[key] = c.metadata["chunk"] + 1
-    return [c for c in chunks if c.page_content.strip()]
+    chunks = [c for c in chunks if c.page_content.strip()]
+    return add_context_headers(chunks, pages) if headers else chunks
 
 
 if __name__ == "__main__":

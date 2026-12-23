@@ -31,19 +31,26 @@ RETRIEVAL_STEPS = [
     ("dev_v2_merge",                "2. Smaller chunks",      "400-token chunks, tiny fragments merged"),
     ("dev_d9_hybrid_auto_fyfix",    "3. Hybrid search",       "BM25 + dense fused with RRF (not adopted)"),
     ("dev_d9_dense_auto",           "4. Company/year filter", "Filter extracted from the question"),
-    ("dev_d10_rr30mini_dense_auto", "5. Reranker",            "Cross-encoder re-scores the top 30 (final)"),
+    ("dev_d10_rr30mini_dense_auto", "5. Reranker",            "Cross-encoder re-scores the top 30"),
+    ("dev_d15_rewrite",             "6. Query rewriting",     "Also search with an LLM rewrite in filing vocabulary"),
+    ("dev_d15_headers",             "7. Contextual headers",  "Company, filing and section prepended to each chunk"),
+    ("dev_d15_headers_rewrite",     "8. Headers + rewriting", "Both together (final)"),
 ]
 TEST_STEPS = [
     ("test_baseline_v1", "1. Baseline"),
     ("test_v2_dense",    "2. Smaller chunks"),
-    ("test_final",       "5. Final pipeline"),
+    ("test_final",       "5. Reranker"),
+    ("test_d15_rewrite", "6. Query rewriting"),
+    ("test_d15_headers", "7. Contextual headers"),
+    ("test_d15_headers_rewrite", "8. Headers + rewriting"),
 ]
 ANSWER_RUNS = [
     ("dev_v2_answers_faith",        "Smaller chunks"),
     ("dev_d9_dense_auto_answers",   "+ filter"),
     ("dev_d10_rr30_answers",        "+ reranker (final)"),
     ("dev_d10_rr30_pages3_answers", "+ full pages (not adopted)"),
-    ("test_final",                  "Final, test set"),
+    ("test_final",                  "Reranker, test set"),
+    ("test_d15_headers_rewrite_answers", "+ headers + rewriting, test set (final)"),
 ]
 
 
@@ -81,7 +88,7 @@ st.write("Every number below comes from an automated evaluation on "
 
 # --- headline tiles -----------------------------------------------------------
 final_dev = runs.get("dev_d10_rr30_answers", {}).get("summary", {}).get("overall")
-final_test = runs.get("test_final", {}).get("summary", {}).get("overall")
+final_test = (runs.get("test_d15_headers_rewrite_answers") or runs.get("test_final", {})).get("summary", {}).get("overall")
 headline, label = (final_test, "test set, 78 questions") if final_test else (final_dev, "dev set, 20 questions")
 if headline:
     st.subheader(f"Final pipeline ({label})")
@@ -112,7 +119,7 @@ bars = alt.Chart(dev).mark_bar(color=BLUE, cornerRadiusEnd=4, height=22).encode(
              alt.Tooltip("value:Q", title=metric, format=".1f")],
 )
 labels = bars.mark_text(align="left", dx=6, color=TEXT2).encode(text=alt.Text("value:Q", format=".0f"))
-st.altair_chart((bars + labels).properties(height=230), width="stretch")
+st.altair_chart((bars + labels).properties(height=alt.Step(32)), width="stretch")
 st.caption("Hybrid search scored below plain vector search, so it was not adopted: questions say "
            "\"capital expenditure\" where filings say \"purchases of property, plant and equipment\".")
 
@@ -120,7 +127,8 @@ st.markdown("**Did it hold up on unseen questions?** Dev vs test, same metric")
 both = []
 for n_test, lbl in TEST_STEPS:
     n_dev = {"1. Baseline": "dev_baseline", "2. Smaller chunks": "dev_v2_merge",
-             "5. Final pipeline": "dev_d10_rr30mini_dense_auto"}[lbl]
+             "5. Reranker": "dev_d10_rr30mini_dense_auto", "6. Query rewriting": "dev_d15_rewrite",
+             "7. Contextual headers": "dev_d15_headers", "8. Headers + rewriting": "dev_d15_headers_rewrite"}[lbl]
     for split, n in (("Dev (20 q)", n_dev), ("Test (78 q)", n_test)):
         if n in runs:
             both.append({"step": lbl, "split": split, "value": runs[n]["summary"]["overall"][metric]})
@@ -134,7 +142,7 @@ grouped = alt.Chart(both).mark_bar(cornerRadiusEnd=4, height=16, stroke="white",
     tooltip=["step:N", "split:N", alt.Tooltip("value:Q", title=metric, format=".1f")],
 )
 glabels = grouped.mark_text(align="left", dx=6).encode(text=alt.Text("value:Q", format=".0f"), color=alt.value(TEXT2))
-st.altair_chart((grouped + glabels).properties(height=220), width="stretch")
+st.altair_chart((grouped + glabels).properties(height=alt.Step(40)), width="stretch")
 if "test_final" not in runs:
     st.caption("Final pipeline on the test set: run pending.")
 st.caption("Smaller chunks looked better on dev but slightly worse on test. A 20-question dev set "

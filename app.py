@@ -24,6 +24,7 @@ from finrag.generate import NOT_FOUND, source_label
 from finrag.ingest import doc_catalog
 from finrag.llm_cache import enable_cache
 from finrag.pipeline import TOP_K, build_answer_chain
+from finrag.query_rewrite import rewrite
 from finrag.query_filters import build_where, extract_company, extract_year
 from finrag.retrieve import get_corpus, get_reranker, rerank, search
 
@@ -76,8 +77,17 @@ def answer(question: str, use_rerank: bool) -> dict:
         status.write(f"Filter: company = {steps['filter']['company'] or 'any'}, "
                      f"fiscal year = {steps['filter']['year'] or 'any'}")
 
+        also = ()
+        steps["rewrite"] = None
+        if config.QUERY_REWRITE:
+            try:
+                steps["rewrite"] = rewrite(question)
+                also = (steps["rewrite"],)
+                status.write(f"Rewritten for search: *{steps['rewrite']}*")
+            except Exception:   # rewriting is an extra; search with the question alone
+                status.write("Rewrite unavailable; searching with the question as asked")
         n = config.RERANK_CANDIDATES if use_rerank else TOP_K
-        hits = search(question, k=max(n, TOP_K), mode=config.RETRIEVAL_MODE, where=where)
+        hits = search(question, k=max(n, TOP_K), mode=config.RETRIEVAL_MODE, where=where, also=also)
         status.write(f"Vector search: {len(hits)} candidate chunks")
         if use_rerank:
             hits = rerank(question, hits, TOP_K)
@@ -112,6 +122,8 @@ def show_answer(msg: dict, show_details: bool) -> None:
             st.markdown(src["text"])
     if show_details:
         s = msg["steps"]
+        if s.get("rewrite"):
+            st.caption(f"Searched as: {s['rewrite']}")
         st.caption(f"Filter: {s['filter']['company'] or 'any company'}, FY {s['filter']['year'] or 'any'}  ·  "
                    f"retrieval {s['retrieve_s']:.1f}s  ·  generation {s['generate_s']:.1f}s"
                    f"{' (cached)' if s.get('cached') else ''}  ·  relevance: {', '.join(f'{x['score']:.2f}' for x in msg['sources'])}")

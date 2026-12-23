@@ -1,0 +1,20 @@
+{
+  "name": "d15_headers_rewrite_answers",
+  "split": "test",
+  "collection": "finrag_v3",
+  "filter": "auto",
+  "mode": "dense",
+  "rerank": 30,
+  "pages": 0,
+  "rewrite": true,
+  "answers": true,
+  "k": 10,
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_questions": 78,
+  "seconds": 1399.1,
+  "answer_k": 5,
+  "generator": "openai/gpt-oss-120b",
+  "judge": "gemini-3.5-flash-lite",
+  "cache_hits": 226,
+  "cache_misses": 22
+}

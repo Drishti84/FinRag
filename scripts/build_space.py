@@ -6,7 +6,7 @@ What goes in (and why):
   app.py, pages/, src/finrag/, evals/{__init__,datasets}.py   the app's code
   data/questions/        doc catalogue shown in the sidebar
   results/               the evaluation dashboard reads these
-  data/index/            ONLY the finrag_v2 collection (~half the size of ours)
+  data/index/            ONLY the finrag_v3 collection (~half the size of ours)
   data/cache/            LLM answer cache: example questions answer instantly
                          and cost no API calls (contains prompts/answers, no keys)
   Dockerfile, requirements.txt, README.md (Space card)
@@ -21,8 +21,8 @@ from pathlib import Path
 import chromadb
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "build" / "space"
-COLLECTION = "finrag_v2"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "space"   # outside OneDrive avoids file locks
+COLLECTION = "finrag_v3"
 
 REQUIREMENTS = """\
 # torch (CPU build) is installed separately in the Dockerfile

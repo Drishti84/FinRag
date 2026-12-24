@@ -43,6 +43,7 @@ Net effect of contextual headers and query rewriting: 9 more correct answers, 4 
 - **Hybrid search lowered retrieval.** Questions say "capital expenditure"; filings say "purchases of property, plant and equipment". BM25 alone found the evidence for only 20–35% of questions, and fusing it in pulled good dense results down. Hybrid search helps when queries use the documents' own words. Here they rarely do.
 - **Full-page context didn't improve answers.** Giving the LLM whole pages instead of chunks ("small-to-big") gave the same number of correct answers, ran 45% slower, and introduced distractor numbers. In one case it reported $9.9B (including an optional facility increase) instead of $8.4B.
 - **The chunking gain didn't generalize.** Smaller chunks raised dev hit@5 from 35% to 45% but *lowered* test hit@5 from 24.4% to 21.8%. A 20-question dev set rewards lucky changes, and the held-out test set caught it.
+- **Fusing the reranker with the retrieval order didn't improve answers.** The small reranker under-rates Markdown tables (for "3M capex FY2018" it pushed the cash-flow statement from rank 11 to 23), so I tried fusing its order with the retrieval order. Test hit@5 rose from 50.0% to 53.8%, but correct answers stayed at 44.9% and wrong answers rose from 14.1% to 17.9%. Not adopted; it's still available as `--rerank-mode fused`.
 - **A larger reranker was impractical.** `bge-reranker-base` took 33 s per question and 2.5 GB RAM on a laptop CPU. `ms-marco-MiniLM-L-6` takes 4 s and still raised dev MRR from 32.7 to 46.2.
 
 ### Reading the numbers
@@ -50,6 +51,7 @@ Net effect of contextual headers and query rewriting: 9 more correct answers, 4 
 - **More than a third of questions are declined, by design.** In finance a wrong number is worse than no number, so the prompt tells the model to decline when the sources don't support an answer. Most declines are retrieval misses: the right passage wasn't found.
 - **Retrieval is the bottleneck.** When the evidence page is in the top 5, answers are mostly right. The one confidently wrong dev answer (Pfizer, $175M vs $77.78M) was *faithful to the wrong passage*: correct arithmetic on the wrong evidence. That's why faithfulness and correctness are measured separately.
 - **Small samples.** 20 dev and 78 test questions give wide error bars. Treat differences of a few points as noise.
+- **The test set is no longer untouched.** It was held back until the reranker step. The later experiments (headers, query rewriting, fused reranking) were also checked on it, and a change was kept only if dev agreed. A fresh question set would give the cleanest final number.
 
 ## How it works
 

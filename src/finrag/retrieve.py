@@ -206,3 +206,19 @@ def expand_to_pages(hits: list[tuple[Document, float]], max_pages: int) -> list[
         if len(out) == max_pages:
             break
     return out
+
+
+def rerank_fused(query: str, hits: list[tuple[Document, float]], k: int) -> list[tuple[Document, float]]:
+    """Fuse the retrieval order with the cross-encoder's order (RRF).
+
+    MiniLM was trained on web passages (MS MARCO) and under-rates Markdown
+    tables, which is where financial figures live: for "3M capex FY2018" it
+    moved the cash-flow statement from rank 11 to 23. Fusing keeps a chunk
+    that retrieval likes in contention even when the reranker doesn't.
+    """
+    reranked = rerank(query, hits, len(hits))
+    pos = {id(d): n for n, (d, _) in enumerate(hits)}
+    by_retrieval = [(pos[id(d)], 0.0) for d, _ in hits]
+    by_reranker = [(pos[id(d)], s) for d, s in reranked]
+    fused = rrf(by_retrieval, by_reranker)
+    return [(hits[n][0], s) for n, s in fused[:k]]

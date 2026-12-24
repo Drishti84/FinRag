@@ -20,7 +20,7 @@ from datetime import datetime
 from evals.datasets import read_jsonl
 from evals.retrieval import relevant_pages, score_question
 from finrag import config
-from finrag.retrieve import expand_to_pages, rerank, search
+from finrag.retrieve import expand_to_pages, rerank, rerank_fused, search
 
 K = 10
 ANSWER_K = 5   # the LLM sees the top 5 chunks
@@ -75,6 +75,8 @@ def main() -> None:
                     help="retrieve N candidates and rerank them with a cross-encoder")
     ap.add_argument("--pages", type=int, default=0, metavar="N",
                     help="give the LLM the full pages of the top hits (up to N pages) instead of chunks")
+    ap.add_argument("--rerank-mode", default="pure", choices=["pure", "fused"],
+                    help="pure: cross-encoder order; fused: RRF of retrieval and cross-encoder order")
     ap.add_argument("--rewrite", action="store_true",
                     help="also search with an LLM rewrite of the question (multi-query + RRF)")
     ap.add_argument("--answers", action="store_true", help="also generate answers and judge them")
@@ -99,7 +101,7 @@ def main() -> None:
         hits = search(q["question"], k=max(K, args.rerank), mode=args.mode,
                       where=build_filter(args.filter, q), collection=args.collection, also=also)
         if args.rerank:
-            hits = rerank(q["question"], hits, K)
+            hits = (rerank_fused if args.rerank_mode == "fused" else rerank)(q["question"], hits, K)
         retrieved = [(d.metadata["doc_name"], d.metadata["page"]) for d, _ in hits]
         row = {
             "id": q["id"], "question_type": q["question_type"], "question": q["question"],
